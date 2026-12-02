@@ -1,0 +1,87 @@
+"""Бизнес-логика прохождения тестов: проверка ответов, завершение, истечение времени."""
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.testing import (
+    Answer, Question, QuestionBank, TestingSession,
+    QUESTION_TEXT, SESSION_CHECKED, SESSION_IN_PROGRESS, SESSION_IN_REVIEW,
+)
+
+FINISHED_STATUSES = {SESSION_IN_REVIEW, SESSION_CHECKED}
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def is_expired(session: TestingSession) -> bool:
+    return (
+        session.status == SESSION_IN_PROGRESS
+        and session.deadline is not None
+        and session.deadline <= now()
+    )
+
+
+def load_questions(db: Session, survey_id: int) -> list[Question]:
+    """Вопросы опроса по порядку, сразу с текстом из банка и вариантами ответа."""
+    return list(
+        db.scalars(
+            select(Question)
+            .where(Question.survey_id == survey_id)
+            .options(selectinload(Question.bank).selectinload(QuestionBank.options))
+            .order_by(Question.order, Question.id)
+        )
+    )
+
+
+def load_answers(db: Session, session_id: int) -> dict[int, Answer]:
+    """Ответы сессии в виде {question_id: Answer}."""
+    answers = db.scalars(
+        select(Answer)
+        .where(Answer.session_id == session_id)
+        .options(selectinload(Answer.selected_options))
+    )
+    return {a.question_id: a for a in answers}
+
+
+def is_answered(question: Question, answer: Answer | None) -> bool:
+    if answer is None:
+        return False
+    if question.bank.type == QUESTION_TEXT:
+        return bool((answer.content or "").strip())
+    return len(answer.selected_options) > 0
+
+
+def finish_session(db: Session, session: TestingSession) -> None:
+    """
+    Завершает сессию и автоматически проверяет вопросы с выбором
+    (1 балл за вопрос, засчитывается только при точном совпадении
+    с набором верных вариантов). Если есть открытые вопросы — статус
+    in_review (ждут проверки), иначе checked.
+    """
+    questions = load_questions(db, session.survey_id)
+    answers = load_answers(db, session.id)
+
+    score = 0
+    max_score = 0
+    has_text = False
+    for q in questions:
+        if q.bank.type == QUESTION_TEXT:
+            has_text = True
+            continue
+        correct = {o.id for o in q.bank.options if o.is_correct}
+        if not correct:
+            continue  # вопрос без верного варианта в баллы не идёт
+        max_score += 1
+        answer = answers.get(q.id)
+        chosen = {o.id for o in answer.selected_options} if answer else set()
+        if chosen == correct:
+            score += 1
+
+    session.score = score
+    session.max_score = max_score
+    session.finished_at = now()
+    session.status = SESSION_IN_REVIEW if has_text else SESSION_CHECKED
+    db.commit()

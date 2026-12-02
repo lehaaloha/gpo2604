@@ -9,6 +9,11 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=6, max_length=128)
 
 
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
 class UserResponse(BaseModel):
     id: int
     full_name: str
@@ -16,3 +21,9 @@ class UserResponse(BaseModel):
     role: str
 
     model_config = {"from_attributes": True}
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse

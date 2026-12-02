@@ -6,7 +6,7 @@ from .user import User, Candidate, HRManager, UserRole, UserStatus
 from .vacancy import Vacancy
 from .application import Application
 from .ai_assessment import AiAssessment
-from .testing import Survey, QuestionBank, Question, TestingSession, Answer
+from .testing import Survey, QuestionBank, QuestionOption, Question, TestingSession, Answer
 
 # from .roadmap import Roadmap, RoadmapItem, Technology
 # from .notification import Notification

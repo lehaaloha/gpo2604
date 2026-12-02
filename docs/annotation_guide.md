@@ -43,7 +43,7 @@
 | MS SQL Server 2008 R2, SQL Server, MS SQL | `sql server` |
 | знание SQL, язык SQL | `sql` |
 | Visual C# | `c#` |
-| ОС Windows, Windows 10 | `windows` |
+| ОС Windows, Windows 10, Windows Server | `windows` |
 | OC Linux, Ubuntu, CentOS | `linux` |
 | MS Office, Microsoft Office (без перечисления) | `ms office` |
 | BPMN 2.0 | `bpmn` |

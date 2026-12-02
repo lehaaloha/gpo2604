@@ -1,26 +1,11 @@
-//ХАРДКОД все хранится в localstorage потом заменим на запросы к бд
+// Авторизация через бэкенд: регистрация и вход (JWT).
+// Токен и данные вошедшего хранятся в localStorage.
 
-
-
-
-const USERS_KEY = 'gpo_users';
 const SESSION_KEY = 'gpo_session';
+const TOKEN_KEY = 'gpo_token';
 
-
-const DEMO_USERS = [
-  { name: 'Тест Кандидат', email: 'candidate@test.ru', password: '123456', role: 'candidate' },
-  { name: 'Тест HR', email: 'hr@test.ru', password: '123456', role: 'hr' },
-  { name: 'Тест Руководитель', email: 'manager@test.ru', password: '123456', role: 'manager' },
-  { name: 'Тест Админ', email: 'admin@test.ru', password: '123456', role: 'admin' },
-];
-
-function readUsers() {
-  try {
-    return JSON.parse(localStorage.getItem(USERS_KEY)) || [];
-  } catch {
-    return [];
-  }
-}
+// В БД роль HR называется hr_manager, во фронтенде — hr
+const ROLE_MAP = { hr_manager: 'hr' };
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -50,19 +35,40 @@ export async function register({ firstName, lastName, email, phone, password }) 
   }
 }
 
-// Вход: проверяем email и пароль, запоминаем, кто вошёл
+// Вход: POST /api/auth/login, запоминаем токен и данные пользователя
 export async function login(email, password) {
-  const user = [...DEMO_USERS, ...readUsers()].find(
-    (u) => u.email === email && u.password === password
-  );
+  try {
+    const res = await fetch(`${API_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
 
-  if (!user) {
-    return { ok: false, error: 'Неверный email или пароль' };
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, error: data.detail || 'Неверный email или пароль' };
+      }
+      return { ok: false, error: 'Ошибка сервера, попробуйте позже' };
+    }
+
+    const session = {
+      name: data.user.full_name,
+      email: data.user.email,
+      role: ROLE_MAP[data.user.role] || data.user.role,
+    };
+    localStorage.setItem(TOKEN_KEY, data.access_token);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    return { ok: true, session };
+  } catch {
+    return { ok: false, error: 'Нет связи с сервером' };
   }
+}
 
-  const session = { name: user.name, email: user.email, role: user.role };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return { ok: true, session };
+// JWT-токен для запросов к API (или null, если не вошли)
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 // Кто сейчас вошёл (или null, если никто)
@@ -77,4 +83,5 @@ export function getSession() {
 // Выход
 export function logout() {
   localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(TOKEN_KEY);
 }

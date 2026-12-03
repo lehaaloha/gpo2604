@@ -1,0 +1,2 @@
+class InputLimitError(ValueError):
+    pass

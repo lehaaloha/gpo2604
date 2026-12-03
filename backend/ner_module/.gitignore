@@ -1,0 +1,20 @@
+# Виртуальное окружение
+.venv/
+venv/
+
+# Служебные файлы Python
+__pycache__/
+*.pyc
+
+# Настройки IDE
+.idea/
+.vscode/
+
+# Сырые внешние датасеты (большие файлы, в репозиторий не добавляются)
+data_raw/
+
+# Локальные файлы
+freeze.txt
+
+output.json
+output_batch.json

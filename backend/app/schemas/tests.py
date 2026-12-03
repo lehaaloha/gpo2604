@@ -49,9 +49,17 @@ class FinishOut(BaseModel):
     status: str
 
 
+class TextAssessmentOut(BaseModel):
+    question_id: int
+    question: str
+    status: str
+    score: float | None = None  # от 0 до 100
+
+
 class ResultOut(BaseModel):
     status: str  # in_review | checked
     message: str
     score: int | None = None
     max_score: int | None = None
     percent: int | None = None
+    text_assessments: list[TextAssessmentOut] = Field(default_factory=list)

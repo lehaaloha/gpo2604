@@ -11,13 +11,13 @@ from app.models.application import Application
 from app.models.testing import (
     Answer, Question, Survey, TestingSession,
     QUESTION_MULTIPLE, QUESTION_SINGLE, QUESTION_TEXT,
-    SESSION_AVAILABLE, SESSION_CHECKED, SESSION_IN_PROGRESS, SESSION_IN_REVIEW,
+    SESSION_AVAILABLE, SESSION_IN_PROGRESS, SESSION_IN_REVIEW,
 )
 from app.models.user import Candidate
 from app.models.vacancy import Vacancy
 from app.schemas.tests import (
     AnswerIn, AnswerOut, FinishOut, OptionOut, QuestionOut, ResultOut,
-    SessionOut, TestListItem,
+    SessionOut, TestListItem, TextAssessmentOut,
 )
 from app.services.testing import (
     FINISHED_STATUSES, finish_session, is_answered, is_expired, load_answers,
@@ -83,8 +83,8 @@ def _session_payload(db: Session, session: TestingSession) -> SessionOut:
 @router.get("/my", response_model=list[TestListItem])
 def my_tests(candidate: Candidate = Depends(get_current_candidate), db: Session = Depends(get_db)):
     # Сначала завершаем сессии с истёкшим временем, чтобы в списке был верный статус
-    stale = db.scalars(
-        select(TestingSession)
+    stale_ids = db.scalars(
+        select(TestingSession.id)
         .join(Application, Application.id == TestingSession.application_id)
         .where(
             Application.candidate_id == candidate.id,
@@ -92,8 +92,9 @@ def my_tests(candidate: Candidate = Depends(get_current_candidate), db: Session 
             TestingSession.deadline <= now(),
         )
     ).all()
-    for s in stale:
-        finish_session(db, s)
+    for session_id in stale_ids:
+        session = _get_own_session(db, session_id, candidate, lock=True)
+        _expire_if_needed(db, session)
 
     rows = db.execute(
         select(TestingSession, Survey, Vacancy, func.count(Question.id))
@@ -196,14 +197,15 @@ def save_answer(
 @router.post("/{session_id}/finish", response_model=FinishOut)
 def finish_test(session_id: int, candidate: Candidate = Depends(get_current_candidate), db: Session = Depends(get_db)):
     session = _get_own_session(db, session_id, candidate, lock=True)
-    expired = is_expired(session)
+    if session.status in FINISHED_STATUSES:
+        return FinishOut(status=session.status)
 
-    if session.status != SESSION_IN_PROGRESS and not expired:
+    if session.status != SESSION_IN_PROGRESS:
         raise HTTPException(status.HTTP_409_CONFLICT, "Тестирование не идёт")
 
     # Если время не вышло — обязательные вопросы должны быть отвечены.
     # Если вышло — завершаем как есть, иначе кандидат застрянет в цикле.
-    if not expired:
+    if not is_expired(session):
         questions = load_questions(db, session.survey_id)
         answers = load_answers(db, session.id)
         missing = [q.id for q in questions if q.required and not is_answered(q, answers.get(q.id))]
@@ -225,17 +227,30 @@ def get_result(session_id: int, candidate: Candidate = Depends(get_current_candi
     if session.status not in FINISHED_STATUSES:
         raise HTTPException(status.HTTP_409_CONFLICT, "Тестирование ещё не завершено")
 
-    if session.status == SESSION_IN_REVIEW:
-        return ResultOut(
-            status=SESSION_IN_REVIEW,
-            message="Тестирование завершено. Открытые ответы на проверке, результат появится позже.",
-        )
+    text_assessments = []
+    answers = load_answers(db, session.id)
+    for question in load_questions(db, session.survey_id):
+        if question.bank.type != QUESTION_TEXT:
+            continue
+        answer = answers.get(question.id)
+        assessment = answer.ai_assessment if answer else None
+        fallback_status = "pending" if answer and (answer.content or "").strip() else "unanswered"
+        text_assessments.append(TextAssessmentOut(
+            question_id=question.id,
+            question=question.bank.text,
+            status=assessment.status if assessment else fallback_status,
+            score=assessment.score if assessment else None,
+        ))
 
     percent = round(session.score / session.max_score * 100) if session.max_score else 0
+    message = "Тестирование завершено."
+    if session.status == SESSION_IN_REVIEW:
+        message = "Тестирование завершено. Некоторые открытые ответы требуют дополнительной проверки."
     return ResultOut(
-        status=SESSION_CHECKED,
-        message="Тестирование завершено.",
+        status=session.status,
+        message=message,
         score=session.score,
         max_score=session.max_score,
         percent=percent,
+        text_assessments=text_assessments,
     )

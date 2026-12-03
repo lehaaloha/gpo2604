@@ -2,12 +2,13 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.testing import (
     Answer, Question, QuestionBank, TestingSession,
     QUESTION_TEXT, SESSION_CHECKED, SESSION_IN_PROGRESS, SESSION_IN_REVIEW,
 )
+from app.services.assessment import assess_text
 
 FINISHED_STATUSES = {SESSION_IN_REVIEW, SESSION_CHECKED}
 
@@ -41,7 +42,7 @@ def load_answers(db: Session, session_id: int) -> dict[int, Answer]:
     answers = db.scalars(
         select(Answer)
         .where(Answer.session_id == session_id)
-        .options(selectinload(Answer.selected_options))
+        .options(selectinload(Answer.selected_options), joinedload(Answer.ai_assessment))
     )
     return {a.question_id: a for a in answers}
 
@@ -55,33 +56,32 @@ def is_answered(question: Question, answer: Answer | None) -> bool:
 
 
 def finish_session(db: Session, session: TestingSession) -> None:
-    """
-    Завершает сессию и автоматически проверяет вопросы с выбором
-    (1 балл за вопрос, засчитывается только при точном совпадении
-    с набором верных вариантов). Если есть открытые вопросы — статус
-    in_review (ждут проверки), иначе checked.
-    """
+    """Оценивает сохранённые ответы и завершает заблокированную сессию."""
+    finished_at = now()
     questions = load_questions(db, session.survey_id)
     answers = load_answers(db, session.id)
 
     score = 0
     max_score = 0
-    has_text = False
+    needs_review = False
     for q in questions:
+        answer = answers.get(q.id)
         if q.bank.type == QUESTION_TEXT:
-            has_text = True
+            if answer is not None and (answer.content or "").strip():
+                assessment = assess_text(q.bank.reference_answer, answer.content)
+                answer.ai_assessment = assessment
+                needs_review |= assessment.score is None
             continue
         correct = {o.id for o in q.bank.options if o.is_correct}
         if not correct:
             continue  # вопрос без верного варианта в баллы не идёт
         max_score += 1
-        answer = answers.get(q.id)
         chosen = {o.id for o in answer.selected_options} if answer else set()
         if chosen == correct:
             score += 1
 
     session.score = score
     session.max_score = max_score
-    session.finished_at = now()
-    session.status = SESSION_IN_REVIEW if has_text else SESSION_CHECKED
+    session.finished_at = finished_at
+    session.status = SESSION_IN_REVIEW if needs_review else SESSION_CHECKED
     db.commit()

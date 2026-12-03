@@ -7,6 +7,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.ai_assessment import AiAssessment
 
 # Типы вопросов (QuestionBank.type), с которыми работает фронтенд
 QUESTION_SINGLE = "single_choice"
@@ -47,6 +48,7 @@ class QuestionBank(Base):
     type: Mapped[str] = mapped_column(String(50), nullable=False)      # single_choice | multiple_choice | text
     category: Mapped[str] = mapped_column(String(100), nullable=True)  # напр. Python, SQL, алгоритмы
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
+    reference_answer: Mapped[str | None] = mapped_column(Text)
 
     options: Mapped[list["QuestionOption"]] = relationship(
         back_populates="question_bank", order_by="QuestionOption.order", cascade="all, delete-orphan"
@@ -136,3 +138,4 @@ class Answer(Base):
 
     session: Mapped["TestingSession"] = relationship(back_populates="answers")
     selected_options: Mapped[list["QuestionOption"]] = relationship(secondary=answer_options)
+    ai_assessment: Mapped[AiAssessment | None] = relationship()

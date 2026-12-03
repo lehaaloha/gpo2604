@@ -18,12 +18,71 @@
 Чтобы пройти тесты заново: `python seed.py --reset-sessions`
 
 ## Миграции
+
+Если PostgreSQL запущен на другом порту или с другими реквизитами, задайте `DATABASE_URL` в окружении.
+Миграции, `seed.py` и приложение используют эту переменную для подключения к одной базе.
+
 После изменения моделей в `app/models/`:
 ```
 alembic revision --autogenerate -m "что изменилось"
 alembic upgrade head
 ```
 Сгенерированный файл в `alembic/versions/` нужно закоммитить.
+
+## Оценивание открытых ответов
+
+У текстового вопроса эталон хранится в `question_bank.reference_answer`. `python seed.py` заполняет
+эталон для демонстрационного вопроса в тестировании «React и JavaScript», в том числе в существующей
+демо-базе с пустым полем эталона.
+
+При завершении теста API сохраняет статус, балл и детали оценки в `ai_assessments`. Кандидату
+`GET /api/tests/{session_id}/result` возвращает `text_assessments` с баллами от 0 до 100 по каждому
+открытому вопросу. Поля `score` и `max_score` по-прежнему описывают вопросы с выбором. При спорном
+ответе, отсутствующем эталоне или сбое модели открытый ответ остаётся без балла, а попытка получает
+статус `in_review`. Ранее завершённые попытки сохраняют свои результаты.
+
+### Проверка из консоли и подключение фронтенда
+
+Из папки `backend` можно передать эталон и ответ прямо в модуль.
+
+```sh
+python -m app.answer_evaluation.cli --reference "Цикл повторяет команды. Цикл проверяет условие." --student "Цикл повторяет команды. Он не проверяет условие."
+```
+
+Для запуска с готовыми локальными весами доступны параметры `--model-path`, `--nli-model-path` и `--offline`.
+Команда выведет балл и результат проверки каждого утверждения.
+
+Форма передаёт ответ в `PUT /api/tests/{session_id}/answers/{question_id}` с телом `{"text":"Ответ кандидата"}`.
+`POST /api/tests/{session_id}/finish` запускает оценивание сохранённых ответов. API берёт эталон из
+PostgreSQL, а интерфейс получает оценку через `GET /api/tests/{session_id}/result`.
+
+Модели SBERT и NLI загружаются при первой проверке открытого ответа и переиспользуются в процессе
+бэкенда. Для развёртывания без скачивания задайте `GPO_SBERT_MODEL_PATH` и `GPO_NLI_MODEL_PATH` с
+путями к готовым каталогам моделей. Для загрузки в отдельный каталог задайте `HF_HOME` перед запуском
+сервера. Для предварительной загрузки можно из `backend` вызвать
+`python -c "from app.services.assessment import _evaluator; _evaluator().warmup()"` с теми же настройками.
+
+Проверки модуля запускаются командой `python -B -m unittest discover -s tests`. Для проверок с локальными
+весами моделей задайте `GPO_RUN_MODEL_TESTS=1` и запустите ту же команду.
+
+## Датасет SberQuAD
+
+`load_sberquad()` возвращает `pandas.DataFrame` со столбцами `question` и `context`. По умолчанию
+загружается `train`. Для других выборок передайте `split="validation"` или `split="test"`.
+Исходные файлы скачиваются по запросу и кешируются Hugging Face.
+[SberQuAD на Hugging Face](https://huggingface.co/datasets/kuznetsoffandrey/sberquad)
+
+```python
+from app.answer_evaluation.sberquad import load_sberquad
+
+df = load_sberquad()
+```
+
+Команда из папки `backend` сохраняет эти два столбца в локальный Parquet.
+
+```sh
+python -m app.answer_evaluation.sberquad data/sberquad/train.parquet
+```
 
 ## Настройки (необязательно)
 Переменные окружения, пример в `.env.example`: `DATABASE_URL`, `CORS_ORIGINS`, `SECRET_KEY`.

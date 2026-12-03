@@ -15,13 +15,18 @@ from sqlalchemy import delete, select
 from app.core.security import hash_password
 from app.database import SessionLocal
 from app.models import (
-    Answer, Application, Candidate, HRManager, Question, QuestionBank,
+    AiAssessment, Answer, Application, Candidate, HRManager, Question, QuestionBank,
     QuestionOption, Survey, TestingSession, User, UserRole, Vacancy,
 )
 from app.models.testing import answer_options
 
 PASSWORD = "123456"
 CANDIDATE_EMAIL = "candidate@test.ru"
+CONTROLLED_COMPONENT_QUESTION = "Объясните, чем управляемый компонент формы отличается от неуправляемого."
+CONTROLLED_COMPONENT_REFERENCE = (
+    "В управляемом компоненте значение поля хранится в состоянии React. "
+    "В неуправляемом компоненте значение поля хранится в DOM."
+)
 
 USERS = [
     ("Тест Кандидат", CANDIDATE_EMAIL, UserRole.candidate),
@@ -57,7 +62,7 @@ SURVEYS = [
           ("Удаляет элементы из массива", False),
           ("Сортирует массив на месте", False),
           ("Проверяет, есть ли элемент в массиве", False)]),
-        ("Объясните, чем управляемый компонент формы отличается от неуправляемого.", "text", True, []),
+        (CONTROLLED_COMPONENT_QUESTION, "text", True, []),
     ]),
     ("DevOps-инженер", "Linux, Git и Docker", 20, [
         ("Какая команда показывает запущенные контейнеры Docker?", "single_choice", True,
@@ -94,7 +99,16 @@ def create_content(db):
         select(Candidate).join(User, User.id == Candidate.user_id).where(User.email == CANDIDATE_EMAIL)
     )
     for vacancy_title, survey_title, minutes, questions in SURVEYS:
-        if db.scalar(select(Survey).where(Survey.title == survey_title)):
+        existing_survey = db.scalar(select(Survey).where(Survey.title == survey_title))
+        if existing_survey:
+            if survey_title == "React и JavaScript":
+                bank = db.scalar(
+                    select(QuestionBank)
+                    .join(Question, Question.question_bank_id == QuestionBank.id)
+                    .where(Question.survey_id == existing_survey.id, QuestionBank.text == CONTROLLED_COMPONENT_QUESTION)
+                )
+                if bank is not None and bank.reference_answer is None:
+                    bank.reference_answer = CONTROLLED_COMPONENT_REFERENCE
             continue
 
         vacancy = Vacancy(title=vacancy_title)
@@ -109,6 +123,8 @@ def create_content(db):
 
         for order, (text, qtype, required, options) in enumerate(questions, start=1):
             bank = QuestionBank(text=text, type=qtype, category=vacancy_title)
+            if text == CONTROLLED_COMPONENT_QUESTION:
+                bank.reference_answer = CONTROLLED_COMPONENT_REFERENCE
             bank.options = [
                 QuestionOption(text=t, is_correct=ok, order=i) for i, (t, ok) in enumerate(options, start=1)
             ]
@@ -134,8 +150,15 @@ def reset_sessions(db):
     ).all()
     ids = [s.id for s in sessions]
     answer_ids = select(Answer.id).where(Answer.session_id.in_(ids))
+    assessment_ids = list(db.scalars(
+        select(Answer.ai_assessment_id).where(Answer.session_id.in_(ids), Answer.ai_assessment_id.is_not(None))
+    ))
     db.execute(delete(answer_options).where(answer_options.c.answer_id.in_(answer_ids)))
     db.execute(delete(Answer).where(Answer.session_id.in_(ids)))
+    db.execute(delete(AiAssessment).where(
+        AiAssessment.id.in_(assessment_ids),
+        ~select(Answer.id).where(Answer.ai_assessment_id == AiAssessment.id).exists(),
+    ))
     for s in sessions:
         s.status = "available"
         s.started_at = s.deadline = s.finished_at = s.score = s.max_score = None

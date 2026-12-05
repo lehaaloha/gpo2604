@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getResult } from '../services/tests';
+import ResultView from '../components/ResultView';
+import './ResultPage.css';
 
 function ResultPage() {
   const { id } = useParams();
@@ -20,19 +22,21 @@ function ResultPage() {
       });
   }, [id]);
 
-  if (error) return <p>{error}</p>;
-  if (!result) return <p>Загрузка…</p>;
+  if (error) return <div className="rp"><p className="rp-message">{error}</p></div>;
+  if (!result) return <div className="rp"><p className="rp-message">Загрузка…</p></div>;
 
   return (
-    <div>
-      <h1>Результат тестирования</h1>
-      {result.status === 'checked' && (
-        <p>
-          {result.score} из {result.max_score} ({result.percent}%)
-        </p>
-      )}
-      <p>{result.message}</p>
-      <button onClick={() => navigate('/cabinet')}>В личный кабинет</button>
+    <div className="rp">
+      <main className="rp-body">
+        <h1 className="rp-title">Результат тестирования</h1>
+        <ResultView result={result} />
+        <button
+          className="rp-btn"
+          onClick={() => navigate('/cabinet', { state: { section: 'results' } })}
+        >
+          К моим результатам
+        </button>
+      </main>
     </div>
   );
 }

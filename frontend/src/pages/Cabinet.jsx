@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { ROLE_LIST, NAV } from '../data/cabinetData';
-import { getMyTests } from '../services/tests';
+import { getMyTests, getResult } from '../services/tests';
+import ResultView from '../components/ResultView';
 import './Cabinet.css';
 
 
@@ -280,10 +281,83 @@ function CandidateTests() {
 
 
 
+function CandidateResults() {
+  const [tests, setTests] = useState([]);
+  const [results, setResults] = useState({});
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    getMyTests()
+      .then(async (list) => {
+        const finished = list.filter((t) => t.status === 'in_review' || t.status === 'checked');
+        const loaded = await Promise.all(
+          finished.map((t) =>
+            getResult(t.session_id)
+              .then((r) => [t.session_id, r])
+              .catch(() => [t.session_id, null])
+          )
+        );
+        setTests(finished);
+        setResults(Object.fromEntries(loaded));
+      })
+      .catch((e) => setError(e.detail || 'Не удалось загрузить результаты'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) return <p className="empty-hint">Загрузка…</p>;
+  if (error) return <p className="empty-hint">{error}</p>;
+
+  if (selected !== null) {
+    const test = tests.find((t) => t.session_id === selected);
+    const result = results[selected];
+    return (
+      <div>
+        <button className="link-back" onClick={() => setSelected(null)}>
+          ← К списку результатов
+        </button>
+        <h2>{test.title}</h2>
+        <p>{test.vacancy}</p>
+        {result ? <ResultView result={result} /> : <p className="empty-hint">Результат недоступен</p>}
+      </div>
+    );
+  }
+
+  if (tests.length === 0) {
+    return <p className="empty-hint">Завершённых тестирований пока нет.</p>;
+  }
+
+  return (
+    <div className="tests-grid">
+      {tests.map((test) => {
+        const r = results[test.session_id];
+        return (
+          <div className="test-card" key={test.session_id}>
+            <h3>{test.title}</h3>
+            <p>{test.vacancy}</p>
+            <p>
+              {r && r.max_score > 0
+                ? `${r.score} из ${r.max_score} (${r.percent}%)`
+                : 'Баллов за вопросы с выбором нет'}
+            </p>
+            <span className="badge">{STATUS_LABELS[test.status]}</span>
+            <button onClick={() => setSelected(test.session_id)}>Подробнее</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+
+
+
 function Cabinet() {
   const navigate = useNavigate();
   const [role, setRole] = useState('candidate');
-  const [section, setSection] = useState('overview');
+  const location = useLocation();
+  const [section, setSection] = useState(location.state?.section ?? 'overview');
 
   const handleRoleChange = (e) => {
     setRole(e.target.value);

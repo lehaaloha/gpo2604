@@ -6,9 +6,10 @@
 
 Запуск (из папки backend, после `alembic upgrade head`):
     python seed.py                    — создать демо-данные (повторный запуск безопасен)
+    python seed.py --sberquad          — добавить демо-тест с пятью вопросами из SberQuAD
     python seed.py --reset-sessions   — вернуть тестирования кандидата в состояние «Доступно»
 """
-import sys
+import argparse
 
 from sqlalchemy import delete, select
 
@@ -27,6 +28,7 @@ CONTROLLED_COMPONENT_REFERENCE = (
     "В управляемом компоненте значение поля хранится в состоянии React. "
     "В неуправляемом компоненте значение поля хранится в DOM."
 )
+SBERQUAD_SURVEY_TITLE = "Понимание текста (SberQuAD)"
 
 USERS = [
     ("Тест Кандидат", CANDIDATE_EMAIL, UserRole.candidate),
@@ -95,9 +97,7 @@ def create_users(db):
 
 
 def create_content(db):
-    candidate = db.scalar(
-        select(Candidate).join(User, User.id == Candidate.user_id).where(User.email == CANDIDATE_EMAIL)
-    )
+    candidate = demo_candidate(db)
     for vacancy_title, survey_title, minutes, questions in SURVEYS:
         existing_survey = db.scalar(select(Survey).where(Survey.title == survey_title))
         if existing_survey:
@@ -139,6 +139,48 @@ def create_content(db):
     db.commit()
 
 
+def demo_candidate(db):
+    return db.scalar(
+        select(Candidate).join(User, User.id == Candidate.user_id).where(User.email == CANDIDATE_EMAIL)
+    )
+
+
+def create_sberquad_test(db):
+    if db.scalar(select(Survey.id).where(Survey.title == SBERQUAD_SURVEY_TITLE)) is not None:
+        return
+
+    from app.answer_evaluation.sberquad import sample_sberquad_questions
+
+    sample = sample_sberquad_questions()
+    candidate = demo_candidate(db)
+    vacancy = Vacancy(title="Демо SberQuAD")
+    db.add(vacancy)
+    db.flush()
+
+    banks = {
+        bank.sberquad_id: bank
+        for bank in db.scalars(select(QuestionBank).where(QuestionBank.sberquad_id.in_([q.id for q in sample])))
+    }
+    survey = Survey(
+        vacancy_id=vacancy.id, title=SBERQUAD_SURVEY_TITLE, time_limit_minutes=15, status="published",
+        description="Прочитайте отрывки и ответьте на вопросы. Вопросы можно пропускать.",
+    )
+    for order, question in enumerate(sample, start=1):
+        bank = banks.get(question.id)
+        if bank is None:
+            bank = QuestionBank(
+                text=question.question, type="text", category="SberQuAD", context=question.context,
+                reference_answer=question.reference, sberquad_id=question.id,
+            )
+        survey.questions.append(Question(bank=bank, order=order, required=False))
+
+    application = Application(candidate_id=candidate.id, vacancy_id=vacancy.id)
+    db.add_all([survey, application])
+    db.flush()
+    db.add(TestingSession(survey_id=survey.id, application_id=application.id))
+    db.commit()
+
+
 def reset_sessions(db):
     """Стирает ответы и возвращает все тестирования демо-кандидата в статус «Доступно»."""
     sessions = db.scalars(
@@ -167,10 +209,17 @@ def reset_sessions(db):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Подготовить локальные демо-данные.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sberquad", action="store_true", help="Добавить тест из SberQuAD")
+    mode.add_argument("--reset-sessions", action="store_true", help="Сбросить демо-попытки")
+    args = parser.parse_args()
     with SessionLocal() as db:
-        if "--reset-sessions" in sys.argv:
+        if args.reset_sessions:
             reset_sessions(db)
         else:
             create_users(db)
             create_content(db)
+            if args.sberquad:
+                create_sberquad_test(db)
             print("Готово. Логины: candidate@test.ru, hr@test.ru, manager@test.ru, admin@test.ru — пароль 123456")

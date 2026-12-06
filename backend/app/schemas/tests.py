@@ -23,6 +23,7 @@ class QuestionOut(BaseModel):
     type: str  # single_choice | multiple_choice | text
     required: bool
     options: list[OptionOut]
+    context: str | None = None
 
 
 class AnswerOut(BaseModel):

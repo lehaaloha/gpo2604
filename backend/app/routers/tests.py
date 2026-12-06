@@ -62,6 +62,7 @@ def _session_payload(db: Session, session: TestingSession) -> SessionOut:
             QuestionOut(
                 id=q.id,
                 text=q.bank.text,
+                context=q.bank.context,
                 type=q.bank.type,
                 required=q.required,
                 # is_correct клиенту не отдаём

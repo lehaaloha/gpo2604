@@ -43,7 +43,9 @@ class AnswerGradingTests(TestCase):
     def test_scored_zero_is_saved_and_returned_without_reference_text(self):
         assessment = AiAssessment(status="assessed", score=0, details={"private": "reference"})
         assess = self.finish_with(assessment)
-        assess.assert_called_once_with(self.open.bank.reference_answer, self.answers[2].content)
+        assess.assert_called_once_with(
+            self.open.bank.reference_answer, self.answers[2].content, accept_reference_span=False,
+        )
         self.db.commit.assert_called_once()
         self.assertIs(self.answers[2].ai_assessment, assessment)
 
@@ -64,6 +66,12 @@ class AnswerGradingTests(TestCase):
         del self.answers[2]
         self.finish_with(None).assert_not_called()
         self.assertEqual(self.read_result().text_assessments[0].status, "unanswered")
+
+    def test_sberquad_question_uses_its_own_reference_span(self):
+        self.open.bank.sberquad_id = 17
+        self.open.bank.reference_answer = "Скорость света"
+        assess = self.finish_with(AiAssessment(status="assessed", score=100))
+        assess.assert_called_once_with("Скорость света", self.answers[2].content, accept_reference_span=True)
 
     def test_finish_can_be_retried_without_recomputing_assessments(self):
         self.session.status = "checked"

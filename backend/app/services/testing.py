@@ -68,7 +68,10 @@ def finish_session(db: Session, session: TestingSession) -> None:
         answer = answers.get(q.id)
         if q.bank.type == QUESTION_TEXT:
             if answer is not None and (answer.content or "").strip():
-                assessment = assess_text(q.bank.reference_answer, answer.content)
+                assessment = assess_text(
+                    q.bank.reference_answer, answer.content,
+                    accept_reference_span=q.bank.sberquad_id is not None,
+                )
                 answer.ai_assessment = assessment
                 needs_review |= assessment.score is None
             continue

@@ -42,6 +42,7 @@ class QuestionBank(Base):
     """Банк вопросов — общий пул вопросов, не привязанный к конкретному опросу."""
 
     __tablename__ = "question_bank"
+    __table_args__ = (UniqueConstraint("sberquad_id", name="uq_question_bank_sberquad_id"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -49,6 +50,8 @@ class QuestionBank(Base):
     category: Mapped[str] = mapped_column(String(100), nullable=True)  # напр. Python, SQL, алгоритмы
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="active")
     reference_answer: Mapped[str | None] = mapped_column(Text)
+    context: Mapped[str | None] = mapped_column(Text)
+    sberquad_id: Mapped[int | None] = mapped_column(Integer)
 
     options: Mapped[list["QuestionOption"]] = relationship(
         back_populates="question_bank", order_by="QuestionOption.order", cascade="all, delete-orphan"

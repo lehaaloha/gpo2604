@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { ROLE_LIST, NAV } from '../data/cabinetData';
 import './Cabinet.css';
+import ResumeMatcherDemo from '../components/ResumeMatcherDemo';
 
 
 
@@ -274,25 +275,28 @@ function Cabinet() {
   const currentNav = NAV[role];
   const currentItem = currentNav.find((item) => item.id === section);
 
-  function renderContent() {
-    if (role === 'candidate' && section === 'overview'){
-      return <CandidateOverview />;
+    function renderContent() {
+        if (section === 'resume-match') {
+            return <ResumeMatcherDemo />;
+        }
+        if (role === 'candidate' && section === 'overview') {
+            return <CandidateOverview />;
+        }
+        if (role === 'hr' && section === 'overview') {
+            return <HrOverview />;
+        }
+        if (role === 'manager' && section === 'overview') {
+            return <ManagerOverview />;
+        }
+        if (role === 'admin' && section === 'overview') {
+            return <AdminOverview />;
+        }
+        if (role === 'candidate' && section === 'tests') {
+            return <CandidateTests />;
+        }
+
+        return <p>Раздел «{currentItem?.label}» пока пуст.</p>;
     }
-    if (role === 'hr' && section === 'overview') {
-      return <HrOverview />;
-    }
-    if (role === 'manager' && section === 'overview') {
-      return <ManagerOverview />;
-    }
-    if (role === 'admin' && section === 'overview') {
-      return <AdminOverview />;
-    }
-    if (role === 'candidate' && section === 'tests'){
-      return <CandidateTests />
-    }
-    
-    return <p>Раздел «{currentItem?.label}» пока пуст.</p>
-  }
 
   return (
     <div className="cabinet">

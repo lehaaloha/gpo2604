@@ -3,7 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import auth, tests
+from app.routers import auth, resume_match, tests
 
 app = FastAPI(title="GPO API")
 
@@ -17,6 +17,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(tests.router)
+app.include_router(resume_match.router)
 
 
 @app.get("/api/health")

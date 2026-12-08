@@ -14,7 +14,8 @@ export const NAV = {
     { id: 'status', label: 'Статус заявки', icon: 'flag' },
     { id: 'roadmap', label: 'Роадмап развития', icon: 'route' },
   ],
-  hr: [
+    hr: [
+    { id: 'resume-match', label: 'Анализ резюме (AI)', icon: 'chart' },
     { id: 'overview', label: 'Обзор', icon: 'home' },
     { id: 'constructor', label: 'Конструктор опросов', icon: 'plus' },
     { id: 'bank', label: 'Банк вопросов', icon: 'list' },

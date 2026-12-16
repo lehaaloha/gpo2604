@@ -103,7 +103,10 @@ def my_tests(candidate: Candidate = Depends(get_current_candidate), db: Session 
         .join(Survey, Survey.id == TestingSession.survey_id)
         .join(Vacancy, Vacancy.id == Survey.vacancy_id)
         .outerjoin(Question, Question.survey_id == Survey.id)
-        .where(Application.candidate_id == candidate.id)
+        .where(
+            Application.candidate_id == candidate.id,
+            (Survey.status != "archived") | (TestingSession.status != SESSION_AVAILABLE),
+        )
         .group_by(TestingSession.id, Survey.id, Vacancy.id)
         .order_by(TestingSession.id)
     ).all()
@@ -132,6 +135,8 @@ def start_test(session_id: int, candidate: Candidate = Depends(get_current_candi
 
     if session.status == SESSION_AVAILABLE:
         survey = db.get(Survey, session.survey_id)
+        if survey.status == "archived":
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Тестирование не найдено")
         has_questions = db.scalar(select(func.count(Question.id)).where(Question.survey_id == survey.id))
         if not has_questions:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "В этом тестировании пока нет вопросов")

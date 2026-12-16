@@ -28,7 +28,7 @@ CONTROLLED_COMPONENT_REFERENCE = (
     "В управляемом компоненте значение поля хранится в состоянии React. "
     "В неуправляемом компоненте значение поля хранится в DOM."
 )
-SBERQUAD_SURVEY_TITLE = "Понимание текста (SberQuAD)"
+SBERQUAD_SURVEY_TITLE = "Понимание ИТ-текстов (SberQuAD)"
 
 USERS = [
     ("Тест Кандидат", CANDIDATE_EMAIL, UserRole.candidate),
@@ -149,9 +149,10 @@ def create_sberquad_test(db):
     if db.scalar(select(Survey.id).where(Survey.title == SBERQUAD_SURVEY_TITLE)) is not None:
         return
 
-    from app.answer_evaluation.sberquad import sample_sberquad_questions
+    from app.answer_evaluation.sberquad import IT_CATEGORY, load_it_sberquad_questions, sample_sberquad_questions
 
-    sample = sample_sberquad_questions()
+    questions = load_it_sberquad_questions()
+    sample = sample_sberquad_questions(questions)
     candidate = demo_candidate(db)
     vacancy = Vacancy(title="Демо SberQuAD")
     db.add(vacancy)
@@ -159,20 +160,25 @@ def create_sberquad_test(db):
 
     banks = {
         bank.sberquad_id: bank
-        for bank in db.scalars(select(QuestionBank).where(QuestionBank.sberquad_id.in_([q.id for q in sample])))
+        for bank in db.scalars(select(QuestionBank).where(QuestionBank.sberquad_id.in_([q.id for q in questions])))
     }
+    for question in questions:
+        bank = banks.get(question.id)
+        if bank is None:
+            bank = QuestionBank(
+                text=question.question, type="text", context=question.context,
+                reference_answer=question.reference, sberquad_id=question.id,
+            )
+            banks[question.id] = bank
+            db.add(bank)
+        bank.category = IT_CATEGORY
+
     survey = Survey(
         vacancy_id=vacancy.id, title=SBERQUAD_SURVEY_TITLE, time_limit_minutes=15, status="published",
         description="Прочитайте отрывки и ответьте на вопросы. Вопросы можно пропускать.",
     )
     for order, question in enumerate(sample, start=1):
-        bank = banks.get(question.id)
-        if bank is None:
-            bank = QuestionBank(
-                text=question.question, type="text", category="SberQuAD", context=question.context,
-                reference_answer=question.reference, sberquad_id=question.id,
-            )
-        survey.questions.append(Question(bank=bank, order=order, required=False))
+        survey.questions.append(Question(bank=banks[question.id], order=order, required=False))
 
     application = Application(candidate_id=candidate.id, vacancy_id=vacancy.id)
     db.add_all([survey, application])
@@ -186,9 +192,10 @@ def reset_sessions(db):
     sessions = db.scalars(
         select(TestingSession)
         .join(Application, Application.id == TestingSession.application_id)
+        .join(Survey, Survey.id == TestingSession.survey_id)
         .join(Candidate, Candidate.id == Application.candidate_id)
         .join(User, User.id == Candidate.user_id)
-        .where(User.email == CANDIDATE_EMAIL)
+        .where(User.email == CANDIDATE_EMAIL, Survey.status != "archived")
     ).all()
     ids = [s.id for s in sessions]
     answer_ids = select(Answer.id).where(Answer.session_id.in_(ids))

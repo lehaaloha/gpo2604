@@ -4,14 +4,14 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from app.answer_evaluation.sberquad import TEST_SIZE, sample_sberquad_questions
+from app.answer_evaluation.sberquad import TEST_SIZE, load_it_sberquad_questions, sample_sberquad_questions
 from app.services.assessment import assess_text
 
 
 class SberQuADTests(TestCase):
     def test_selects_five_stable_questions_with_their_annotated_answers(self):
         rows = []
-        for row_id in range(7):
+        for row_id in range(8):
             answer = f"Ответ {row_id}"
             context = f"Отрывок содержит «{answer}»."
             rows.append({
@@ -22,11 +22,15 @@ class SberQuADTests(TestCase):
         rows[6]["context"] = rows[0]["context"]
         rows[6]["answers"] = rows[0]["answers"]
         frame = pd.DataFrame(rows)
-        with patch("app.answer_evaluation.sberquad.load_sberquad", return_value=frame) as load:
+        with (
+            patch("app.answer_evaluation.sberquad.IT_QUESTION_IDS", frozenset(range(7))),
+            patch("app.answer_evaluation.sberquad.load_sberquad", return_value=frame) as load,
+        ):
             sample = sample_sberquad_questions()
             load.assert_called_once_with(with_references=True)
             load.return_value = frame.iloc[::-1]
             self.assertEqual(sample_sberquad_questions(), sample)
+            self.assertEqual({q.id for q in load_it_sberquad_questions()}, {0, 2, 3, 4, 5})
 
         self.assertEqual(len(sample), TEST_SIZE)
         self.assertEqual(len({question.context for question in sample}), TEST_SIZE)

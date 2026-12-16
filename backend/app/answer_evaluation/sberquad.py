@@ -9,9 +9,12 @@ from huggingface_hub import hf_hub_download
 
 
 DATASET_ID = "kuznetsoffandrey/sberquad"
+DATASET_REVISION = "deb870ee29b280657470f2c3851e9b23899fdbc3"
 SPLITS = ("train", "validation", "test")
 COLUMNS = ["question", "context"]
 TEST_SIZE = 5
+IT_CATEGORY = "ИТ (SberQuAD)"
+IT_QUESTION_IDS = frozenset({1726, 4015, 5655, 5874, 8161, 8947, 10853, 11026, 76079, 81650})
 
 
 @dataclass(frozen=True)
@@ -31,19 +34,17 @@ def load_sberquad(split: str = "train", *, with_references: bool = False) -> pd.
         repo_id=DATASET_ID,
         repo_type="dataset",
         filename=f"sberquad/{split}-00000-of-00001.parquet",
+        revision=DATASET_REVISION,
     )
     columns = [*COLUMNS, "id", "answers"] if with_references else COLUMNS
     return pd.read_parquet(path, engine="pyarrow", columns=columns)
 
 
-def sample_sberquad_questions() -> list[SberQuADQuestion]:
-    """Выбрать пять вопросов с разными контекстами и проверяемыми эталонами из train."""
-    frame = load_sberquad(with_references=True).sort_values("id")
-    rows = list(frame.itertuples(index=False))
-    Random(42).shuffle(rows)
-
+def load_it_sberquad_questions() -> list[SberQuADQuestion]:
+    frame = load_sberquad(with_references=True)
+    rows = frame[frame["id"].isin(IT_QUESTION_IDS)].sort_values("id")
     selected = []
-    for row in rows:
+    for row in rows.itertuples(index=False):
         if not isinstance(row.question, str) or not isinstance(row.context, str) or not isinstance(row.answers, dict):
             continue
         question, context = row.question.strip(), row.context.strip()
@@ -61,10 +62,15 @@ def sample_sberquad_questions() -> list[SberQuADQuestion]:
             continue
 
         selected.append(SberQuADQuestion(int(row.id), question, context, reference.strip()))
-        if len(selected) == TEST_SIZE:
-            return selected
+    return selected
 
-    raise ValueError(f"В SberQuAD не найдено {TEST_SIZE} вопросов с разными контекстами и валидными эталонами")
+
+def sample_sberquad_questions(questions: list[SberQuADQuestion] | None = None) -> list[SberQuADQuestion]:
+    if questions is None:
+        questions = load_it_sberquad_questions()
+    if len(questions) < TEST_SIZE:
+        raise ValueError(f"В SberQuAD не найдено {TEST_SIZE} ИТ-вопросов с разными контекстами и валидными эталонами")
+    return Random(42).sample(questions, TEST_SIZE)
 
 
 def main(argv: list[str] | None = None) -> int:

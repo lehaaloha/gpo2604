@@ -68,27 +68,50 @@ class EvaluatorTests(unittest.TestCase):
         self.assertEqual(result.score, 50)
         self.assertEqual(len(result.criteria), 2)
 
-    def test_review_unavailable_invalid_and_assessed_zero_are_distinct(self):
+    def test_conflict_does_not_remove_credit_for_other_criteria(self):
+        service = self.make_evaluator()
+        result = service.evaluate(
+            "Цикл повторяет команды. Цикл проверяет условие.",
+            "Цикл повторяет команды. Цикл не повторяет команды. Цикл проверяет условие.",
+        )
+        self.assertEqual((result.status, result.score), ("assessed", 50))
+        self.assertEqual([item.status for item in result.criteria], ["conflicting", "confirmed"])
+
+    def test_uncertain_criterion_does_not_remove_credit_for_other_criteria(self):
+        service = self.make_evaluator()
+        service.inference_service.predict_many.side_effect = lambda pairs: [
+            InferenceResult(0.4, 0.55, 0.05) for _ in pairs
+        ]
+        result = service.evaluate(
+            "Цикл повторяет команды. Цикл проверяет условие.",
+            "Цикл повторяет команды. Цикл проверяет условие перед исполнением.",
+        )
+        self.assertEqual((result.status, result.score), ("assessed", 50))
+        self.assertEqual([item.status for item in result.criteria], ["confirmed", "uncertain"])
+
+    def test_zero_is_returned_with_diagnostic_status_for_failures(self):
         service = self.make_evaluator(max_characters=300)
         reference = "Цикл повторяет команды."
         conflict = service.evaluate(reference, "Цикл повторяет команды. Цикл не повторяет команды.")
-        self.assertEqual((conflict.status, conflict.score), ("needs_review", None))
+        self.assertEqual((conflict.status, conflict.score), ("assessed", 0))
+        self.assertEqual(conflict.criteria[0].status, "conflicting")
         missing = service.evaluate(reference, "Солнце светит.")
         self.assertEqual((missing.status, missing.score), ("assessed", 0))
         no_criteria = service.evaluate("...", "Ответ")
-        self.assertEqual((no_criteria.status, no_criteria.score), ("no_criteria", None))
+        self.assertEqual((no_criteria.status, no_criteria.score), ("no_criteria", 0))
         invalid = service.evaluate(reference, "а" * 301)
-        self.assertEqual((invalid.status, invalid.score), ("invalid_input", None))
+        self.assertEqual((invalid.status, invalid.score), ("invalid_input", 0))
         with patch.object(service.similarity_service, "encode", side_effect=OSError):
             unavailable = service.evaluate(reference, "Ответ")
-        self.assertEqual((unavailable.status, unavailable.score), ("unavailable", None))
+        self.assertEqual((unavailable.status, unavailable.score), ("unavailable", 0))
 
     def test_config_changed_requires_new_prepared_reference(self):
         prepared = self.make_evaluator().prepare("Цикл повторяет команды.")
         service = self.make_evaluator(semantic_threshold=0.7)
-        self.assertEqual(service.evaluate(prepared, "Цикл повторяет команды.").status, "stale_reference")
+        result = service.evaluate(prepared, "Цикл повторяет команды.")
+        self.assertEqual((result.status, result.score), ("stale_reference", 0))
 
-    def test_benchmark_compares_the_same_answers_and_counts_review(self):
+    def test_benchmark_includes_conflicts_and_excludes_failed_evaluations(self):
         service = self.make_evaluator()
         reference = "Цикл повторяет команды."
         rows = [
@@ -96,10 +119,11 @@ class EvaluatorTests(unittest.TestCase):
             for answer, score in ((reference, "100"), ("Солнце светит.", "0"),
                                   (reference + " Цикл не повторяет команды.", "0"))
         ]
+        rows.append({"question_id": "no-criteria", "reference": "...", "answer": "Ответ", "expert_score": "0"})
         result = compare_scores(rows, service)
-        self.assertEqual(result["compared"], 2)
-        self.assertEqual(result["skipped"], {"needs_review": 1})
-        self.assertEqual(result["mae"], {"sbert": 50, "criteria": 0, "hybrid": 0})
+        self.assertEqual(result["compared"], 3)
+        self.assertEqual(result["skipped"], {"no_criteria": 1})
+        self.assertEqual(result["mae"], {"sbert": 200 / 3, "criteria": 0, "hybrid": 0})
 
     def test_bad_student_input_skips_models(self):
         service = self.make_evaluator()
@@ -124,6 +148,15 @@ class EvaluatorTests(unittest.TestCase):
         self.assertIn("Покрытие утверждений: 100.0%", out.getvalue())
         self.assertIn("Итоговая оценка: 100.00 / 100", out.getvalue())
         prompt.assert_not_called()
+
+    def test_cli_prints_a_numeric_score_with_the_failure_reason(self):
+        out = io.StringIO()
+        with patch("app.answer_evaluation.cli.Evaluator", return_value=self.make_evaluator()):
+            with contextlib.redirect_stdout(out):
+                code = main(["--reference", "...", "--student", "Ответ"])
+        self.assertEqual(code, 0)
+        self.assertIn("Итоговая оценка: 0.00 / 100", out.getvalue())
+        self.assertIn("В эталоне не найдено проверяемых утверждений.", out.getvalue())
 
     def test_rake_experiment_does_not_start_the_evaluator(self):
         with patch("app.answer_evaluation.cli.Evaluator") as factory, patch("app.answer_evaluation.cli.compare_extractors", return_value="RAKE"):

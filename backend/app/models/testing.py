@@ -17,7 +17,7 @@ QUESTION_TEXT = "text"
 # Статусы сессии тестирования (TestingSession.status) — совпадают с фронтендом
 SESSION_AVAILABLE = "available"      # назначена, ещё не начата
 SESSION_IN_PROGRESS = "in_progress"  # идёт, таймер запущен
-SESSION_IN_REVIEW = "in_review"      # завершена, ждёт проверки (есть открытые вопросы)
+SESSION_IN_REVIEW = "in_review"      # статус ранее завершённых попыток
 SESSION_CHECKED = "checked"          # завершена и полностью проверена
 
 
@@ -93,7 +93,8 @@ class TestingSession(Base):
     """
     Конкретная попытка кандидата пройти опрос в рамках его заявки.
 
-    Жизненный цикл status: available -> in_progress -> in_review | checked.
+    Жизненный цикл status: available -> in_progress -> checked.
+    Для ранее завершённых попыток также поддерживается статус in_review.
     После старта deadline = started_at + лимит времени опроса.
     """
 

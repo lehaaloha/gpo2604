@@ -33,7 +33,7 @@ def compare_scores(rows, evaluator, hybrid_alpha=0.3):
         elif prepared[question_id].text != reference:
             raise ValueError(f"Вопрос {question_id} содержит несколько эталонов под одним идентификатором.")
         result = evaluator.evaluate(prepared[question_id], row["answer"])
-        if result.score is None:
+        if result.status != "assessed":
             skipped[result.status] = skipped.get(result.status, 0) + 1
             continue
         semantic = result.combined.semantic_similarity
@@ -68,7 +68,7 @@ def main(argv=None):
         parser.exit(1, f"Не удалось сравнить оценки. {error}\n")
     print(f"Сравнено {metrics['compared']} из {metrics['total']} ответов.")
     for status, count in sorted(metrics["skipped"].items()):
-        print(f"Без итогового балла ({status}): {count}")
+        print(f"Исключено из сравнения ({status}): {count}")
     for name, value in metrics["mae"].items():
         error = f"{value:.2f}" if value is not None else "нет данных"
         print(f"MAE {name}: {error}")

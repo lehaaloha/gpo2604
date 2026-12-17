@@ -12,7 +12,7 @@ from app.answer_evaluation.similarity import SemanticSimilarityService
 from app.answer_evaluation.verification import InferenceService
 
 
-RULES_VERSION = "criteria-v1"
+RULES_VERSION = "criteria-v2"
 
 
 def fingerprint(value):
@@ -48,7 +48,7 @@ class EvaluationResult:
     reason: str | None = None
 
     @property
-    def score(self) -> float | None:
+    def score(self) -> float:
         return self.combined.score
 
     def to_dict(self) -> dict:
@@ -157,8 +157,8 @@ class Evaluator:
 
     def _failure(self, status, reason, prepared):
         return EvaluationResult(
-            CoverageResult(0.0, 0, 0, [], []), CombinedScore(0.0, 0.0, self.score_combiner.alpha, None),
-            status=status, reason=reason, **self._metadata(prepared),
+            CoverageResult(0.0, 0, 0, [], []), CombinedScore(0.0, 0.0, self.score_combiner.alpha, 0.0),
+            score_limit=0.0, status=status, reason=reason, **self._metadata(prepared),
         )
 
     def _score(self, prepared, results, similarity):
@@ -181,10 +181,9 @@ class Evaluator:
         combined = self.score_combiner.calculate(coverage, similarity)
         base = combined.score
         limit = 100 * (1 - opposing) if confirmed else 0.0
-        review = any(result.status in {"uncertain", "conflicting"} for result in results)
-        combined.score = None if review else min(base, limit)
+        combined.score = min(base, limit)
         return EvaluationResult(
             CoverageResult(coverage, len(confirmed), len(results), [item["concept"] for item in table], table),
-            combined, base, limit, opposing, "needs_review" if review else "assessed", results,
+            combined, base, limit, opposing, criteria=results,
             **self._metadata(prepared),
         )

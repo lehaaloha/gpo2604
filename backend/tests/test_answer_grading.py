@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from app.models.ai_assessment import AiAssessment
 from app.models.testing import Answer, Question, QuestionBank, QuestionOption, TestingSession
 from app.routers.tests import finish_test, get_result
+from app.services.assessment import assess_text
 from app.services.testing import finish_session
 
 
@@ -55,17 +56,32 @@ class AnswerGradingTests(TestCase):
             "question_id": 2, "question": self.open.bank.text, "status": "assessed", "score": 0,
         })
 
-    def test_unavailable_evaluation_leaves_text_in_review(self):
-        self.finish_with(AiAssessment(status="unavailable"))
+    def test_model_start_failure_gets_zero_and_finishes_attempt(self):
+        with patch("app.services.assessment._evaluator", side_effect=OSError):
+            with self.assertLogs("app.services.assessment", level="ERROR"):
+                assessment = assess_text(self.open.bank.reference_answer, self.answers[2].content)
+        self.finish_with(assessment)
         result = self.read_result()
-        self.assertEqual((result.status, result.score), ("in_review", 1))
+        self.assertEqual((result.status, result.score), ("checked", 1))
         self.assertEqual(result.text_assessments[0].status, "unavailable")
-        self.assertIsNone(result.text_assessments[0].score)
+        self.assertEqual(result.text_assessments[0].score, 0)
+
+    def test_missing_reference_gets_zero_with_diagnostic_status(self):
+        self.open.bank.reference_answer = None
+        with patch("app.services.assessment._evaluator") as evaluator:
+            assessment = assess_text(self.open.bank.reference_answer, self.answers[2].content)
+        evaluator.assert_not_called()
+        self.finish_with(assessment)
+        result = self.read_result()
+        self.assertEqual(result.status, "checked")
+        self.assertEqual((result.text_assessments[0].status, result.text_assessments[0].score),
+                         ("missing_reference", 0))
 
     def test_unanswered_text_does_not_call_the_evaluator(self):
         del self.answers[2]
         self.finish_with(None).assert_not_called()
-        self.assertEqual(self.read_result().text_assessments[0].status, "unanswered")
+        result = self.read_result().text_assessments[0]
+        self.assertEqual((result.status, result.score), ("unanswered", None))
 
     def test_sberquad_question_uses_its_own_reference_span(self):
         self.open.bank.sberquad_id = 17

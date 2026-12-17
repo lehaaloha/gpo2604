@@ -40,7 +40,9 @@ class ModelRegressionTests(unittest.TestCase):
         self.check_answer(self.cycle, "Цикл не повторяет команды. Он не проверяет условие.",
                           0, ["contradicted", "contradicted"])
         self.check_answer(self.cycle, "Цикл повторяет команды. Цикл не повторяет команды.",
-                          None, ["conflicting", "missing"])
+                          0, ["conflicting", "missing"])
+        self.check_answer(self.cycle, "Цикл повторяет команды. Цикл не повторяет команды. Он проверяет условие.",
+                          50, ["conflicting", "confirmed"])
 
     def test_units_do_not_hide_mismatches_or_negation(self):
         for answer, score, status in (

@@ -63,7 +63,6 @@ def finish_session(db: Session, session: TestingSession) -> None:
 
     score = 0
     max_score = 0
-    needs_review = False
     for q in questions:
         answer = answers.get(q.id)
         if q.bank.type == QUESTION_TEXT:
@@ -73,7 +72,6 @@ def finish_session(db: Session, session: TestingSession) -> None:
                     accept_reference_span=q.bank.sberquad_id is not None,
                 )
                 answer.ai_assessment = assessment
-                needs_review |= assessment.score is None
             continue
         correct = {o.id for o in q.bank.options if o.is_correct}
         if not correct:
@@ -86,5 +84,5 @@ def finish_session(db: Session, session: TestingSession) -> None:
     session.score = score
     session.max_score = max_score
     session.finished_at = finished_at
-    session.status = SESSION_IN_REVIEW if needs_review else SESSION_CHECKED
+    session.status = SESSION_CHECKED
     db.commit()

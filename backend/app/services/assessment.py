@@ -24,7 +24,7 @@ def _evaluator() -> Evaluator:
 
 def assess_text(reference: str | None, answer: str, *, accept_reference_span: bool = False) -> AiAssessment:
     if not reference or not reference.strip():
-        return AiAssessment(status="missing_reference")
+        return AiAssessment(status="missing_reference", score=0.0)
 
     if accept_reference_span:
         reference_key = literal_key(reference)
@@ -39,7 +39,7 @@ def assess_text(reference: str | None, answer: str, *, accept_reference_span: bo
             result = _evaluator().evaluate(reference, answer)
     except (ImportError, OSError, RuntimeError, TypeError, ValueError):
         logger.exception("Не удалось запустить проверку открытого ответа")
-        return AiAssessment(status="unavailable")
+        return AiAssessment(status="unavailable", score=0.0)
 
     if result.status == "unavailable":
         logger.warning("Модель проверки открытых ответов недоступна")

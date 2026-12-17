@@ -21,13 +21,13 @@ student_answer = (
 
 
 def format_result(result: EvaluationResult) -> str:
+    assessment = f"Итоговая оценка: {result.score:.2f} / 100"
     if result.reason:
-        return f"Оценка не рассчитана. {result.reason}"
-    assessment = f"{result.score:.2f} / 100" if result.score is not None else "требуется проверка"
+        return f"{assessment}\n{result.reason}"
     lines = [
         f"Покрытие утверждений: {result.coverage.coverage:.1%}",
         f"Семантическое сходство: {result.combined.semantic_similarity:.1%}",
-        f"Итоговая оценка: {assessment}",
+        assessment,
         "",
     ]
     statuses = {

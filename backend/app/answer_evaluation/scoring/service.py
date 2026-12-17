@@ -6,7 +6,7 @@ class CombinedScore:
     coverage: float
     semantic_similarity: float
     alpha: float
-    score: float | None
+    score: float
 
     def to_dict(self):
         return asdict(self)

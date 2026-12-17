@@ -81,7 +81,14 @@ class AnswerGradingTests(TestCase):
         del self.answers[2]
         self.finish_with(None).assert_not_called()
         result = self.read_result().text_assessments[0]
-        self.assertEqual((result.status, result.score), ("unanswered", None))
+        self.assertEqual((result.status, result.score), ("unanswered", 0))
+
+    def test_existing_result_with_null_score_is_returned_as_zero(self):
+        self.session.status = "in_review"
+        self.session.score = self.session.max_score = 0
+        self.answers[2].ai_assessment = AiAssessment(status="needs_review", score=None)
+        result = self.read_result().text_assessments[0]
+        self.assertEqual((result.status, result.score), ("needs_review", 0))
 
     def test_sberquad_question_uses_its_own_reference_span(self):
         self.open.bank.sberquad_id = 17

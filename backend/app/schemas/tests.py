@@ -54,7 +54,7 @@ class TextAssessmentOut(BaseModel):
     question_id: int
     question: str
     status: str
-    score: float | None = None  # от 0 до 100
+    score: float  # от 0 до 100
 
 
 class ResultOut(BaseModel):

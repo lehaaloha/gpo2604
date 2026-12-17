@@ -245,7 +245,7 @@ def get_result(session_id: int, candidate: Candidate = Depends(get_current_candi
             question_id=question.id,
             question=question.bank.text,
             status=assessment.status if assessment else fallback_status,
-            score=assessment.score if assessment else None,
+            score=assessment.score if assessment and assessment.score is not None else 0.0,
         ))
 
     percent = round(session.score / session.max_score * 100) if session.max_score else 0
